@@ -285,4 +285,11 @@ fn a_real_channel() {
         shot(&mut h, &format!("real_{i}"));
         press(&mut h, &[Key::ArrowDown]);
     }
+    // Somebody in a hurry.
+    press(&mut h, &[Key::Home, Key::Enter, Key::Enter]);
+    for i in 0..40 {
+        press(&mut h, &[Key::ArrowDown]);
+        wait(&mut h, (i % 5) as f32 * 0.12);
+    }
+    assert!(app(&mut h).playing().is_some());
 }

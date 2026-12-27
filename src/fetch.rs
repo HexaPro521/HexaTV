@@ -18,6 +18,9 @@ impl Load {
         let url = url.to_string();
         std::thread::spawn(move || {
             let run = || -> Result<(), String> {
+                // Fails if it is set already, which is just as good. It lacks only protection against future quantum computers.
+                #[allow(deprecated)]
+                let _ = rustls::crypto::ring::default_provider().install_default();
                 let agent = ureq::Agent::new_with_config(
                     ureq::Agent::config_builder()
                         .user_agent(concat!("HexaTV/", env!("CARGO_PKG_VERSION")))
@@ -58,6 +61,29 @@ impl Load {
             Err(std::sync::mpsc::TryRecvError::Empty) => None,
             Err(_) => Some(Piece::Failed("The download broke off.".into())),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Needs the internet: HEXATV_HTTPS is the address of something small.
+    #[test]
+    fn a_secure_server() {
+        let Ok(url) = std::env::var("HEXATV_HTTPS") else { return };
+        let mut l = Load::start(&url, || {});
+        let mut n = 0;
+        loop {
+            match l.take() {
+                Some(Piece::Data(d)) => n += d.len(),
+                Some(Piece::Done) => break,
+                Some(Piece::Failed(e)) => panic!("{e}"),
+                None => std::thread::sleep(std::time::Duration::from_millis(5)),
+            }
+        }
+        println!("{n} bytes");
+        assert!(n > 0);
     }
 }
 
