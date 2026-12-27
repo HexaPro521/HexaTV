@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HexaTV</title>
+<meta name="description" content="A light player for live television. Bring your own list of channels.">
+<link rel="icon" href="icon.png">
+<link rel="modulepreload" href="hexatv.js">
+<link rel="preload" href="hexatv_bg.wasm" as="fetch" type="application/wasm" crossorigin>
+<style>
+  :root { color-scheme: light dark }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1b1d; color: #e4e4e7; font: 16px system-ui, sans-serif }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none }
+  canvas { z-index: 1 }
+  #tv { position: fixed; object-fit: contain; background: #000; pointer-events: none; display: none }
+  #note { z-index: 2; position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center }
+  #note[hidden] { display: none }
+</style>
+</head>
+<body>
+<video id="tv" playsinline></video>
+<canvas id="app"></canvas>
+<div id="note" role="status"><img src="icon.png" alt="" width="72" height="72"><span id="text">Loading HexaTV…</span></div>
+<noscript>HexaTV needs JavaScript.</noscript>
+<script type="module">
+  const note = document.getElementById("note"), text = document.getElementById("text");
+  window.hexatvReady = () => { note.hidden = true };
+  window.hexatvFailed = (why) => {
+    note.hidden = false;
+    document.getElementById("app").remove();
+    text.textContent = why;
+  };
+  try {
+    const { default: init } = await import("./hexatv.js");
+    await init({ module_or_path: "hexatv_bg.wasm" });
+  } catch (e) {
+    console.error(e);
+    window.hexatvFailed("HexaTV could not start. Use a current version of Chrome, Edge, Firefox or Safari.");
+  }
+</script>
+</body>
+</html>

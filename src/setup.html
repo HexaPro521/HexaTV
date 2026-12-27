@@ -1,0 +1,20 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>HexaTV setup</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;background:#1b1b1d;color:#e4e4e7;font:17px system-ui,sans-serif}
+body:before{content:"";display:block;height:4px;background:linear-gradient(90deg,#ff8a7a,#1e2a78)}
+main{max-width:520px;margin:auto;padding:20px}h1{font-size:24px;margin:8px 0}p{color:#a1a1aa}
+label{display:block;margin:16px 0 0}input{width:100%;margin-top:6px;padding:13px;border:1px solid #3f3f46;border-radius:8px;background:#262628;color:inherit;font:inherit}
+input:focus{outline:2px solid #ff9e8f}button{width:100%;margin-top:24px;padding:15px;border:0;border-radius:8px;background:linear-gradient(90deg,#a85a79,#1e2a78);color:#fff;font:600 17px system-ui}
+details{margin-top:20px}summary{padding:8px 0;color:#ff9e8f}.ok{color:#4ade80}
+</style></head><body><main><h1>Add channels to the TV</h1><!--MARK-->
+<p>Paste the link from your provider. It goes straight to the TV, over your own Wi-Fi.</p>
+<form method="post" autocomplete="off">
+<label>Link to the channels (M3U)<input name="list" type="text" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://"></label>
+<label>Link to the guide (XMLTV), if you have one<input name="guide" type="text" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://"></label>
+<label>Name, as you like<input name="name" type="text"></label>
+<details><summary>I have a server, user name and password instead</summary>
+<label>Server<input name="server" type="text" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="http://"></label>
+<label>User name<input name="user" type="text" autocapitalize="off" spellcheck="false"></label>
+<label>Password<input name="password" type="text" autocapitalize="off" spellcheck="false"></label></details>
+<button>Send to the TV</button></form></main></body></html>
