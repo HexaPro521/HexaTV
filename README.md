@@ -22,3 +22,9 @@ Escape (Back) goes back. Numbers choose a channel by its place. `F` large, `S` f
   `http`. The apps have no such limits.
 - No recording, no channel pictures, no subtitles or choice of sound track yet.
 - Lists and passwords are kept on the device only, and are not encrypted there.
+
+## Licence
+
+HexaTV is free and open source under the [BSD Zero Clause License](LICENSE): use it, change it, share it or sell it, for any
+purpose. Naming the author is welcome, but not needed. Libraries and fonts by other people keep their own licences, which are
+in [THIRD-PARTY.txt](THIRD-PARTY.txt); pass that file on with the app.
