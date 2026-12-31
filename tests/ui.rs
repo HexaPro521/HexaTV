@@ -194,6 +194,42 @@ fn everything_with_a_remote_control() {
 }
 
 #[test]
+fn sleep_and_the_last_channel() {
+    use Key::*;
+    let host = server(60);
+    let (mut h, seen) = open([960.0, 540.0], true, &[format!("{host}/list")]);
+    press(&mut h, &[Enter, ArrowDown, Enter, Enter]);
+    assert!(app(&mut h).full && app(&mut h).playing() == Some(1));
+    // Right goes to the channel before, and back again.
+    press(&mut h, &[ArrowRight]);
+    assert_eq!(app(&mut h).playing(), Some(0));
+    press(&mut h, &[ArrowRight]);
+    assert_eq!((app(&mut h).playing(), app(&mut h).at), (Some(1), 1));
+    press(&mut h, &[Escape, Home, ArrowUp, ArrowRight, ArrowRight, ArrowRight, ArrowRight, Enter]);
+    h.get_by_label("30 min");
+    shot(&mut h, "tv_sleep");
+    press(&mut h, &[Enter, Enter, Enter]);
+    h.get_by_label("120 min");
+    press(&mut h, &[Enter]);
+    assert!(app(&mut h).sleep.is_none());
+    // In the last minute a press only keeps it on.
+    press(&mut h, &[Enter, ArrowDown, ArrowRight]);
+    assert!(app(&mut h).full);
+    let t = h.ctx.input(|i| i.time);
+    app(&mut h).sleep = Some(t + 40.0);
+    h.run_steps(2);
+    shot(&mut h, "tv_dozing");
+    press(&mut h, &[ArrowDown]);
+    assert_eq!(app(&mut h).playing(), Some(1));
+    assert!(app(&mut h).sleep.unwrap() > t + 1700.0);
+    // Nobody is there: it goes off.
+    app(&mut h).sleep = Some(t);
+    h.run_steps(2);
+    let a = app(&mut h);
+    assert!(a.playing().is_none() && !a.full && a.sleep.is_none());
+    assert!(!seen.borrow().on);
+}
+#[test]
 fn a_phone() {
     let host = server(600);
     let (mut h, seen) = open([390.0, 844.0], false, &[format!("{host}/list")]);
@@ -203,6 +239,13 @@ fn a_phone() {
     assert_eq!(seen.borrow().played.len(), 1);
     assert_eq!(seen.borrow().place.unwrap().height().round(), (seen.borrow().place.unwrap().width() * 9.0 / 16.0).round());
     shot(&mut h, "phone_play");
+    h.get_by_role_and_label(Role::Button, "Sport channel 1").click();
+    h.run_steps(3);
+    h.get_by_label("Last").click();
+    h.run_steps(3);
+    assert_eq!(app(&mut h).playing(), Some(5));
+    assert!(h.ctx.content_rect().contains_rect(h.get_by_label("Sleep").rect()));
+    shot(&mut h, "phone_last");
     h.get_by_label("Favourite").click();
     h.run_steps(3);
     assert_eq!(app(&mut h).save.favourites.len(), 1);

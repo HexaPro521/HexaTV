@@ -124,6 +124,8 @@ pub struct App {
     phone: Option<Box<dyn Phone>>,
     qr: Option<(String, qrcodegen::QrCode)>,
     message: Option<Result<String, String>>,
+    /// When the channel is turned off by itself.
+    pub sleep: Option<f64>,
     reached: Option<Id>,
     can_back: bool,
 }
@@ -204,6 +206,7 @@ impl App {
             phone: None,
             qr: None,
             message,
+            sleep: None,
             reached: None,
             can_back: false,
         };
@@ -421,6 +424,45 @@ impl App {
     pub fn playing(&self) -> Option<usize> {
         self.now.as_ref().map(|n| n.channel)
     }
+    /// The channel before this one. Used again, it goes back.
+    fn last(&mut self, t: f64) {
+        let Some(k) = self.save.recent.get(self.now.is_some() as usize).cloned() else { return };
+        let Some(c) = (0..self.list.len()).find(|i| self.key(*i) == k) else { return };
+        if let Some(i) = self.shown.iter().position(|s| *s as usize == c) {
+            self.at = i;
+            self.reveal = true;
+        }
+        self.play(c, t);
+    }
+    /// Off, 30, 60, 90 and 120 minutes, one after the other.
+    fn next_sleep(&mut self, t: f64) {
+        let half = self.sleep.map_or(0, |s| ((s - t) / 1800.0).ceil().max(0.0) as u32);
+        self.sleep = (half < 4).then(|| t + (half + 1) as f64 * 1800.0);
+    }
+    /// Turns the channel off when it is time. In the last minute, any key or touch keeps it on.
+    fn doze(&mut self, ctx: &egui::Context, t: f64) {
+        let Some(s) = self.sleep else { return };
+        if self.now.is_none() && s <= t {
+            self.sleep = None;
+        } else if s <= t {
+            self.sleep = None;
+            self.set_full(ctx, false, t);
+            self.stop();
+        } else if s - t <= 60.0 && self.now.is_some() {
+            let awake = ctx.input_mut(|i| {
+                let n = i.events.len();
+                i.events.retain(|e| !matches!(e, Event::Key { pressed: true, .. }));
+                n != i.events.len() || i.pointer.any_pressed()
+            });
+            if awake {
+                self.sleep = Some(t + 1800.0);
+            } else {
+                ctx.request_repaint_after_secs(1.0);
+            }
+        } else {
+            ctx.request_repaint_after_secs((s - t - 60.0).max(0.0) as f32 + 0.01);
+        }
+    }
     fn stop(&mut self) {
         self.now = None;
         self.player.stop();
@@ -543,6 +585,7 @@ impl App {
                 Key::M => self.set_volume(if self.save.volume > 0.0 { 0.0 } else { 1.0 }),
                 Key::Plus | Key::Equals => self.set_volume(self.save.volume + 0.1),
                 Key::Minus => self.set_volume(self.save.volume - 0.1),
+                Key::L | Key::Backspace => self.last(t),
                 Key::F | Key::F11 => self.set_full(&ctx, !self.full, t),
                 Key::S => {
                     if let Some(c) = self.meant() {
@@ -559,6 +602,7 @@ impl App {
                             self.banner = if self.banner > t { t } else { t + 8.0 };
                         }
                     }
+                    Key::ArrowRight => self.last(t),
                     Key::Escape | Key::ArrowLeft => self.set_full(&ctx, false, t),
                     _ => {}
                 },
@@ -583,7 +627,7 @@ impl App {
         let wide = !hexa_ui::narrow(ctx) && !self.guide_open;
         match (self.pane, k) {
             (Pane::Top(i), Key::ArrowLeft) => self.pane = Pane::Top(i.saturating_sub(1)),
-            (Pane::Top(i), Key::ArrowRight) => self.pane = Pane::Top((i + 1).min(3)),
+            (Pane::Top(i), Key::ArrowRight) => self.pane = Pane::Top((i + 1).min(4)),
             (Pane::Top(_), Key::ArrowDown | Key::Escape) => self.pane = Pane::List,
             (Pane::Top(i), Key::Enter | Key::Space) => self.top(ctx, i),
             (Pane::Groups, Key::ArrowUp) if self.group_at == 0 => self.pane = Pane::Top(0),
@@ -645,7 +689,11 @@ impl App {
                     self.favourite(c);
                 }
             }
-            _ => self.lists = true,
+            3 => self.lists = true,
+            _ => {
+                let t = ctx.input(|i| i.time);
+                self.next_sleep(t);
+            }
         }
     }
 
@@ -670,6 +718,7 @@ impl App {
         self.hole = Rect::NOTHING;
 
         self.load(&ctx);
+        self.doze(&ctx, t);
         self.keys(ui, t);
         self.choose();
         self.watch(&ctx, t);
@@ -727,6 +776,15 @@ impl App {
             top.text(q.center(), Align2::CENTER_CENTER, &self.digits, bold(34.0), p.text);
         }
 
+        if let Some(s) = self.sleep.filter(|s| s - t <= 60.0 && self.now.is_some()) {
+            let top = ctx.debug_painter();
+            let text = format!("Turns off in {} s\n{}", (s - t).ceil().max(0.0), if self.device.tv { "Press any button to keep watching" } else { "Press a key or touch to keep watching" });
+            let g = top.layout(text, FontId::proportional(18.0), p.text, ctx.content_rect().width() - 60.0);
+            let q = Rect::from_center_size(pos2(ctx.content_rect().center().x, ctx.content_rect().top() + 70.0), g.size() + vec2(36.0, 24.0));
+            top.rect_filled(q, 10.0, p.window);
+            top.galley(q.min + vec2(18.0, 12.0), g, p.text);
+        }
+
         // A window over the picture: behind the window it would still be seen, so it stays.
         let points = ctx.pixels_per_point();
         self.player.place(self.hole, points);
@@ -768,8 +826,8 @@ impl App {
                 }
             };
             let sel = |i: usize| self.pane == Pane::Top(i) && !self.lists;
-            let marks = [sel(0), sel(1), sel(2), sel(3)];
-            let w = if phone { (ui.available_width() - 214.0).max(80.0) } else { 240.0 };
+            let marks = [sel(0), sel(1), sel(2), sel(3), sel(4)];
+            let w = if phone { (ui.available_width() - 284.0).max(80.0) } else { 240.0 };
             if self.device.tv {
                 let t = if self.search.is_empty() { RichText::new("Search").weak() } else { RichText::new(self.search.as_str()) };
                 let r = ui.add_sized([w, high], Button::new(t).sense(Sense::CLICK));
@@ -778,7 +836,7 @@ impl App {
                     self.top(&ctx, 0);
                 }
             } else {
-                let r = ui.add_sized([w, high], TextEdit::singleline(&mut self.search).id(Id::unique("search")).hint_text("Search channels").background_color(p.raised).align(Align2::LEFT_CENTER));
+                let r = ui.add_sized([w, high], TextEdit::singleline(&mut self.search).id(Id::unique("search")).hint_text(if phone { "Search" } else { "Search channels" }).background_color(p.raised).align(Align2::LEFT_CENTER));
                 ring(ui, r.rect, marks[0]);
                 if r.changed() {
                     self.stale = true;
@@ -803,6 +861,13 @@ impl App {
             ring(ui, r.rect, marks[3]);
             if r.clicked() {
                 hit = Some(3);
+            }
+            let now = ctx.input(|i| i.time);
+            let text = self.sleep.map_or("Sleep".into(), |s| format!("{} min", ((s - now) / 60.0).ceil().max(0.0)));
+            let r = ui.add_sized([62.0, high], Button::selectable(self.sleep.is_some(), text).frame_when_inactive(true).sense(Sense::CLICK)).on_hover_text("Turns the channel off after 30, 60, 90 or 120 minutes");
+            ring(ui, r.rect, marks[4]);
+            if r.clicked() {
+                hit = Some(4);
             }
             if let Some(i) = hit {
                 self.top(&ctx, i);
@@ -1025,10 +1090,12 @@ impl App {
         let Some(c) = self.playing().or(self.shown.get(self.at).map(|c| *c as usize).filter(|_| !short)) else { return r.top() };
         let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(r).id_salt("about"));
         ui.set_clip_rect(r);
-        let mut stop = false;
+        let (mut stop, mut last) = (false, false);
         ui.horizontal(|ui| {
-            let w = ui.available_width() - if self.now.is_some() { 60.0 } else { 0.0 };
+            let other = self.save.recent.len() > 1;
+            let w = ui.available_width() - if !self.now.is_some() { 0.0 } else if other { 116.0 } else { 60.0 };
             left(ui, w, 26.0, RichText::new(self.list.name(c)).font(bold(16.0)));
+            last = self.now.is_some() && other && ui.add(Button::new("Last").sense(Sense::CLICK)).on_hover_text("The channel before this one (L)").clicked();
             stop = self.now.is_some() && ui.add(Button::new("Stop").sense(Sense::CLICK)).clicked();
         });
         let (now, next) = self.on_now(c);
@@ -1061,6 +1128,10 @@ impl App {
         let end = ui.min_rect().bottom();
         if stop {
             self.stop();
+        }
+        if last {
+            let t = ui.input(|i| i.time);
+            self.last(t);
         }
         end
     }
