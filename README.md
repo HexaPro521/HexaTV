@@ -25,6 +25,7 @@ Escape (Back) goes back. Numbers choose a channel by its place. `F` large, `S` f
   `http`. The apps have no such limits.
 - No recording, no channel pictures, no subtitles or choice of sound track yet.
 - Lists and passwords are kept on the device only, and are not encrypted there.
+- **Choices** under Lists: start with the last channel, and move the times of a guide that is an hour off.
 
 ## Licence
 

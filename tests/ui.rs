@@ -93,9 +93,12 @@ fn server(n: usize) -> String {
 
 type Tv = Harness<'static, Option<App>>;
 fn open(size: [f32; 2], tv: bool, sources: &[String]) -> (Tv, Rc<RefCell<Seen>>) {
+    let save = serde_json::json!({ "sources": sources.iter().map(|l| serde_json::json!({ "name": "My channels", "list": l })).collect::<Vec<_>>() }).to_string();
+    open_saved(size, tv, save)
+}
+fn open_saved(size: [f32; 2], tv: bool, save: String) -> (Tv, Rc<RefCell<Seen>>) {
     let seen = Rc::new(RefCell::new(Seen::default()));
     let s = seen.clone();
-    let save = serde_json::json!({ "sources": sources.iter().map(|l| serde_json::json!({ "name": "My channels", "list": l })).collect::<Vec<_>>() }).to_string();
     let mut h = Harness::builder().with_size(vec2(size[0], size[1])).wgpu().with_max_steps(8).build_ui_state(
         move |ui, app: &mut Option<App>| match app {
             Some(a) => a.show(ui),
@@ -228,6 +231,36 @@ fn sleep_and_the_last_channel() {
     let a = app(&mut h);
     assert!(a.playing().is_none() && !a.full && a.sleep.is_none());
     assert!(!seen.borrow().on);
+}
+#[test]
+fn start_with_the_last_channel() {
+    use Key::*;
+    let host = server(60);
+    let (mut h, _) = open([960.0, 1000.0], true, &[format!("{host}/list")]);
+    press(&mut h, &[ArrowDown, ArrowDown, Enter]);
+    let playing = app(&mut h).playing().unwrap();
+    // The times of the guide can be moved, and the choice is kept.
+    let from = |a: &App| a.on_now(playing).1.unwrap().from;
+    let was = from(app(&mut h));
+    app(&mut h).full = false;
+    app(&mut h).lists = true;
+    h.run_steps(3);
+    for b in ["Later", "Later", "Starts without a channel"] {
+        h.get_by_label(b).click();
+        h.run_steps(3);
+    }
+    h.get_by_label("+1:00 h");
+    shot(&mut h, "tv-choices");
+    assert!(from(app(&mut h)) != was);
+    let save = serde_json::to_string(&app(&mut h).save).unwrap();
+    let (mut h, seen) = open_saved([960.0, 540.0], true, save);
+    assert_eq!(app(&mut h).playing(), Some(playing));
+    assert!(app(&mut h).full && seen.borrow().played.len() == 1);
+    // Turned off, nothing plays by itself.
+    app(&mut h).save.resume = false;
+    let save = serde_json::to_string(&app(&mut h).save).unwrap();
+    let (mut h, seen) = open_saved([960.0, 540.0], true, save);
+    assert!(app(&mut h).playing().is_none() && seen.borrow().played.is_empty());
 }
 #[test]
 fn a_phone() {

@@ -33,6 +33,11 @@ impl Guide {
     pub fn shows(&self, channel: usize) -> &[Show] {
         self.of.get(channel).and_then(|o| o.as_ref()).and_then(|id| self.shows.get(id)).map_or(&[], |s| s)
     }
+    /// Moves all times, for guides that are an hour off.
+    pub fn shift(&mut self, by: i64) {
+        let to = |t: Time| (t as i64 + by).max(0) as Time;
+        self.shows.values_mut().flatten().for_each(|s| (s.from, s.to) = (to(s.from), to(s.to)));
+    }
     /// What is on, and what comes after.
     pub fn now(&self, channel: usize, t: Time) -> (Option<&Show>, Option<&Show>) {
         let s = self.shows(channel);

@@ -20,10 +20,14 @@ pub struct Save {
     pub recent: Vec<String>,
     pub volume: f32,
     pub light: bool,
+    /// Starts with the channel that was watched last.
+    pub resume: bool,
+    /// Half hours that the times of the guide are moved by.
+    pub offset: i32,
 }
 impl Default for Save {
     fn default() -> Save {
-        Save { sources: vec![], favourites: vec![], recent: vec![], volume: 1.0, light: false }
+        Save { sources: vec![], favourites: vec![], recent: vec![], volume: 1.0, light: false, resume: false, offset: 0 }
     }
 }
 
@@ -128,6 +132,8 @@ pub struct App {
     pub sleep: Option<f64>,
     reached: Option<Id>,
     can_back: bool,
+    /// Nothing was watched since the start.
+    fresh: bool,
 }
 
 const LETTERS: [&str; 6] = ["abcdefghij", "klmnopqrst", "uvwxyz0123", "456789.:/-", "_?=&@%+~#,", "⌫ "];
@@ -209,6 +215,7 @@ impl App {
             sleep: None,
             reached: None,
             can_back: false,
+            fresh: true,
         };
         app.player.volume(app.save.volume);
         app.reload();
@@ -294,7 +301,8 @@ impl App {
                     }
                     Some(Piece::Failed(e)) => self.problems.push(format!("The guide: {e}")),
                     Some(Piece::Done) => match r.take().map(Reader::finish) {
-                        Some(Ok(g)) => {
+                        Some(Ok(mut g)) => {
+                            g.shift(self.save.offset as i64 * 1800);
                             if g.known() == 0 {
                                 self.problems.push("The guide has nothing for these channels.".into());
                             }
@@ -424,6 +432,19 @@ impl App {
     pub fn playing(&self) -> Option<usize> {
         self.now.as_ref().map(|n| n.channel)
     }
+    /// Goes on with the last channel, once the lists are there.
+    fn resume(&mut self, ctx: &egui::Context, t: f64) {
+        if !self.fresh || self.counts.len() < self.save.sources.len() {
+            return;
+        }
+        self.fresh = false;
+        if self.save.resume && !self.lists && self.now.is_none() {
+            self.last(t);
+            if self.device.tv && self.now.is_some() {
+                self.set_full(ctx, true, t);
+            }
+        }
+    }
     /// The channel before this one. Used again, it goes back.
     fn last(&mut self, t: f64) {
         let Some(k) = self.save.recent.get(self.now.is_some() as usize).cloned() else { return };
@@ -530,7 +551,7 @@ impl App {
             State::Loading => {}
         }
     }
-    fn on_now(&self, channel: usize) -> (Option<&Show>, Option<&Show>) {
+    pub fn on_now(&self, channel: usize) -> (Option<&Show>, Option<&Show>) {
         let t = crate::now();
         self.guides.iter().map(|g| g.now(channel, t)).find(|n| n.0.is_some() || n.1.is_some()).unwrap_or((None, None))
     }
@@ -721,6 +742,7 @@ impl App {
         self.doze(&ctx, t);
         self.keys(ui, t);
         self.choose();
+        self.resume(&ctx, t);
         self.watch(&ctx, t);
         if self.full && self.now.is_none() {
             self.set_full(&ctx, false, t);
@@ -1377,6 +1399,28 @@ impl App {
                         self.store();
                     }
                 });
+                if !self.save.sources.is_empty() {
+                    ui.horizontal_wrapped(|ui| {
+                        if !self.device.secure && ui.button(if self.save.resume { "Starts with the last channel" } else { "Starts without a channel" }).clicked() {
+                            self.save.resume = !self.save.resume;
+                            self.store();
+                        }
+                        ui.label("Times of the guide:");
+                        let o = self.save.offset;
+                        let mut by = 0;
+                        for (name, step) in [("Earlier", -1), ("Later", 1)] {
+                            if ui.add_enabled((o + step).abs() <= 24, Button::new(name)).clicked() {
+                                by = step;
+                            }
+                        }
+                        ui.label(if o == 0 { "as they are".into() } else { format!("{}{}:{:02} h", if o < 0 { "−" } else { "+" }, o.abs() / 2, o.abs() % 2 * 30) });
+                        if by != 0 {
+                            self.save.offset += by;
+                            self.guides.iter_mut().for_each(|g| g.shift(by as i64 * 1800));
+                            self.store();
+                        }
+                    });
+                }
                 if self.device.secure {
                     ui.label(RichText::new("In a browser only some channels work, because most providers do not allow it. The HexaTV app has no such limits.").color(p.dim));
                 }
